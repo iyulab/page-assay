@@ -7,7 +7,11 @@ namespace PageAssay.Static;
 /// the call made by the starting code that led to the read (null when the starting code read it itself); <c>Error</c> is what the
 /// browser throws: <c>ReferenceError</c> for <c>let</c>, <c>const</c>, <c>class</c> or a name a later script declares,
 /// <c>TypeError</c> for a <c>var</c> still <c>undefined</c> that is called, constructed or has a member read.</summary>
-internal sealed record EarlyRead(Binding Binding, Identifier Read, CodeUnit Unit, string? Call, string Error);
+internal sealed record EarlyRead(Binding Binding, Identifier Read, CodeUnit Unit, string? Call, string Error)
+{
+    /// <summary>Where the page runs <see cref="Call"/> from while it starts; null for a listener the page runs once loaded.</summary>
+    public (Node Node, CodeUnit Unit)? CalledAt { get; init; }
+}
 
 /// <summary>
 /// Follows the code a page runs while it starts, in order, and notes every name read before it has a value. What it follows: the top
@@ -38,6 +42,8 @@ internal sealed class StartOrder
     private readonly HashSet<Binding> _initializing = [];
     private readonly List<(IFunction Function, string? Name)> _deferred = [];
     private string? _call;
+    private (Node Node, CodeUnit Unit)? _callAt;
+    private CodeUnit? _unit;
     private bool _async;
     private bool _stopped;
     private bool _threw;
@@ -70,6 +76,7 @@ internal sealed class StartOrder
         for (var i = 0; i < order._deferred.Count; i++) // a listener may register another; one that throws stops only itself
         {
             (order._stopped, order._threw) = (false, false);
+            order._unit = null;
             order.Invoke(order._deferred[i].Function, order._deferred[i].Name);
         }
         return order.Found;
@@ -81,6 +88,8 @@ internal sealed class StartOrder
         _stopped = false;
         _threw = false;
         _call = null;
+        _callAt = null;
+        _unit = unit;
         if (unit.Ast is Acornima.Ast.Program program) RunList(program.Body, scope);
     }
 
@@ -346,12 +355,12 @@ internal sealed class StartOrder
             {
                 var ready = Read(id, asObject: true);
                 foreach (var argument in c.Arguments) Eval(argument, scope);
-                if (ready && _model.ReferenceOf(id)?.Binding?.Function is { } function) Invoke(function, id.Name);
+                if (ready && _model.ReferenceOf(id)?.Binding?.Function is { } function) Invoke(function, id.Name, c);
                 return;
             }
             case FunctionExpression or ArrowFunctionExpression:
                 foreach (var argument in c.Arguments) Eval(argument, scope);
-                Invoke((IFunction)callee, null);
+                Invoke((IFunction)callee, null, c);
                 return;
             case MemberExpression m:
             {
@@ -365,7 +374,7 @@ internal sealed class StartOrder
                     _deferred.Add(listener);
                 // f.call(…) / f.apply(…) runs f now.
                 if (m is { Computed: false, Property: Identifier { Name: "call" or "apply" } } && FunctionOf(m.Object) is { } called)
-                    Invoke(called.Function, called.Name);
+                    Invoke(called.Function, called.Name, c);
                 return;
             }
             default:
@@ -407,11 +416,12 @@ internal sealed class StartOrder
 
     private static Node Unwrap(Node node) => node is ParenthesizedExpression p ? Unwrap(p.Expression) : node;
 
-    private void Invoke(IFunction function, string? name)
+    private void Invoke(IFunction function, string? name, Node? site = null)
     {
         var node = (Node)function;
         if (function.Generator || _active.Count >= DepthLimit || !_active.Add(node)) return;
-        var (call, async, stopped) = (_call, _async, _stopped);
+        var (call, callAt, async, stopped) = (_call, _callAt, _async, _stopped);
+        if (_call is null && name is not null && site is not null && _unit is not null) _callAt = (site, _unit);
         _call ??= name;
         _async = function.Async;
         _stopped = false;
@@ -421,7 +431,7 @@ internal sealed class StartOrder
         else Eval(function.Body, scope);
         // An async function's await pauses it, not its caller; its throw rejects a promise rather than reaching the caller.
         var threw = _threw && !function.Async;
-        (_call, _async, _stopped, _threw) = (call, async, stopped || threw, threw);
+        (_call, _callAt, _async, _stopped, _threw) = (call, callAt, async, stopped || threw, threw);
         _active.Remove(node);
     }
 
@@ -455,7 +465,8 @@ internal sealed class StartOrder
     private void Report(Binding binding, Identifier id, CodeUnit unit, string error)
     {
         if (binding.SetAt is null) return;
-        Found.Add(new EarlyRead(binding, id, unit, _call == binding.Name ? null : _call, error));
+        var call = _call == binding.Name ? null : _call;
+        Found.Add(new EarlyRead(binding, id, unit, call, error) { CalledAt = call is null ? null : _callAt });
         (_stopped, _threw) = (true, true); // the page stops here too
     }
 

@@ -9,6 +9,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - The static rules read handler attributes in the markup a script writes — an `on…` attribute inside a start tag held by a string
   or template literal (`innerHTML = `<button onclick="save()">``) — like those in the file: a function they call that is kept
   inside a closure or a module is reported as `not-global`, one defined nowhere as `undefined`.
+- `read-before-set` carries `calledAt`, the line of the call the starting code made that led to the read (when there is one), so
+  a repair can name the line to move.
 - Releases are published to nuget.org by a workflow that runs when the declared version changes: it builds, tests and packs,
   hands the packages to the organization's central publisher, and tags the version once the publish succeeds.
 - Every pushed branch and pull request is built and tested (`ci.yml`), so a topic branch carries a check result for its head

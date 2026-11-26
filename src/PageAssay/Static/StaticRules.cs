@@ -279,6 +279,7 @@ internal static partial class StaticRules
             var set = read.Binding.SetAt!.Value;
             var fields = Fields(("name", read.Binding.Name), ("call", read.Call), ("line", at.Line), ("column", at.Column),
                 ("setAt", At(page, set.Unit, set.Node).Line), ("error", read.Error));
+            if (read.CalledAt is { } calledAt) fields["calledAt"] = At(page, calledAt.Unit, calledAt.Node).Line;
             drafts.Add(new Draft(FindingKinds.ReadBeforeSet, fields, null, at));
         }
     }

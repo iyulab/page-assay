@@ -419,6 +419,7 @@ public sealed class StaticTests
         Assert.Equal(FindingKinds.ReadBeforeSet, finding.Kind);
         Assert.Equal("items", Str(finding, "name"));
         Assert.Equal("init", Str(finding, "call"));
+        Assert.Equal(3, Int(finding, "calledAt")); // the line that runs init()
         Assert.Equal(6, Int(finding, "line"));
         Assert.Equal(4, Int(finding, "setAt"));
         Assert.Equal("ReferenceError", Str(finding, "error"));
@@ -552,6 +553,7 @@ public sealed class StaticTests
         Assert.Equal(FindingKinds.ReadBeforeSet, finding.Kind);
         Assert.Equal("boot", Str(finding, "name"));
         Assert.False(finding.Fields.ContainsKey("call"));
+        Assert.False(finding.Fields.ContainsKey("calledAt"));
         Assert.Equal(5, Int(finding, "setAt"));
         Assert.Equal("ReferenceError", Str(finding, "error"));
     }
