@@ -149,6 +149,43 @@ public sealed class StaticTests
     }
 
     [Fact]
+    public void A_handler_in_markup_a_script_writes_is_read_like_one_in_the_file()
+    {
+        var report = Run("""
+            <ul id="list"></ul>
+            <script>
+            (function () {
+              function drop(id) { console.log(id); }
+              function render(items) {
+                document.getElementById('list').innerHTML = items.map(i =>
+                  `<li>${i.name} <button class="x" onclick="drop('${i.id}'); refresh()">x</button></li>`).join('');
+              }
+              render([]);
+            })();
+            </script>
+            """, NoLimit);
+        var names = Of(report, FindingKinds.UndefinedName).Select(f => $"{Str(f, "name")}|{Str(f, "reason")}").Order().ToList();
+        Assert.Equal(["drop|not-global", "refresh|undefined"], names);
+        var drop = Of(report, FindingKinds.UndefinedName).Single(f => Str(f, "name") == "drop");
+        Assert.Equal(7, Int(drop, "line")); // the template literal that holds the markup
+        Assert.StartsWith("undefined-name:drop|not-global|handler:written:", drop.Key, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Written_markup_whose_handler_is_global_or_built_from_pieces_is_not_reported()
+    {
+        var report = Run("""
+            <div id="out"></div>
+            <script>
+            function save() {}
+            document.getElementById('out').innerHTML = '<button onclick="save()">Save</button>'
+              + '<button onclick="del(' + 1 + ')">Del</button>';
+            </script>
+            """, NoLimit);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
     public void A_module_scripts_top_level_names_are_not_globals()
     {
         var report = Run("""

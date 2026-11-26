@@ -85,6 +85,11 @@ and every `on…` attribute. A script with a `src` is not read, and a `<template
   (`tools/browser-names.html`). Element ids are not assumed to be globals.
 - **Handler attributes** run as functions whose scope reaches, before the globals, their element, its form and the document: a
   handler may call `submit()`, `focus()` or `getElementById(…)` unqualified, and may `return`.
+- **Handlers in markup the code writes.** An `on…` attribute inside a start tag in a string or template literal a script holds
+  (`innerHTML = `<button onclick="del('${id}')">``) is read as a handler attribute: once the markup is in the document it sees only
+  what is global, so a function kept inside a closure is `not-global`. A template's expressions read as `0`; markup built by
+  joining pieces, where no one literal holds the whole attribute, is not read. Such a handler is reported at its literal, its
+  `source` is `<tag> written by script N`, and a syntax error in it is not reported (its code is complete only at run time).
 - **What turns `undefined-name` off.** A page that loads a script from a file — a `src`, or a module an inline module imports — (its
   names are unknown), and code that uses `eval` or `with` (what a name refers to cannot be read from the source), are not checked
   for it; a name the page tests with `typeof` or reads as `window.x` is one it knows may be missing, and is not reported. The

@@ -6,6 +6,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- The static rules read handler attributes in the markup a script writes — an `on…` attribute inside a start tag held by a string
+  or template literal (`innerHTML = `<button onclick="save()">``) — like those in the file: a function they call that is kept
+  inside a closure or a module is reported as `not-global`, one defined nowhere as `undefined`.
 - Releases are published to nuget.org by a workflow that runs when the declared version changes: it builds, tests and packs,
   hands the packages to the organization's central publisher, and tags the version once the publish succeeds.
 - Every pushed branch and pull request is built and tested (`ci.yml`), so a topic branch carries a check result for its head
