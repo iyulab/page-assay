@@ -119,10 +119,15 @@ internal static partial class StaticRules
                     var name = tag.Groups["tag"].Value.ToLowerInvariant();
                     yield return new HandlerAttribute(handler.Groups["event"].Value.ToLowerInvariant(),
                         System.Net.WebUtility.HtmlDecode(handler.Groups["code"].Value), name,
-                        $"<{name}> written by script {script.Number}", $"written:{script.Hash}:{name}", span);
+                        $"<{name}> written by script {script.Number}", $"written:{name}:{CodeHash(handler.Groups["code"].Value)}", span);
                 }
         }
     }
+
+    // The written handler's identity across versions: its tag and its own code, not the script around it (an edit elsewhere
+    // in the script must leave the finding kept).
+    private static string CodeHash(string code) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code)))[..12];
 
     [GeneratedRegex(@"<(?<tag>[A-Za-z][\w-]*)(?<attributes>[^<>]*)")]
     private static partial Regex WrittenStartTag();

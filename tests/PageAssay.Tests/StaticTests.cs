@@ -172,6 +172,24 @@ public sealed class StaticTests
     }
 
     [Fact]
+    public void A_written_handler_finding_is_kept_when_the_script_around_it_changes()
+    {
+        const string before = """
+            <ul id="list"></ul>
+            <script>
+            (function () {
+              function drop(id) { console.log(id); }
+              document.getElementById('list').innerHTML = '<li><button onclick="drop(1)">x</button></li>';
+            })();
+            </script>
+            """;
+        var after = before.Replace("console.log(id);", "console.log('dropped', id);", StringComparison.Ordinal);
+        var report = Assayer.CompareStatic("index.html", before, after);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal(Comparison.Kept, finding.Status);
+    }
+
+    [Fact]
     public void Written_markup_whose_handler_is_global_or_built_from_pieces_is_not_reported()
     {
         var report = Run("""
