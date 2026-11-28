@@ -149,6 +149,61 @@ public sealed class StaticTests
     }
 
     [Fact]
+    public void A_handler_in_markup_a_script_writes_is_read_like_one_in_the_file()
+    {
+        var report = Run("""
+            <ul id="list"></ul>
+            <script>
+            (function () {
+              function drop(id) { console.log(id); }
+              function render(items) {
+                document.getElementById('list').innerHTML = items.map(i =>
+                  `<li>${i.name} <button class="x" onclick="drop('${i.id}'); refresh()">x</button></li>`).join('');
+              }
+              render([]);
+            })();
+            </script>
+            """, NoLimit);
+        var names = Of(report, FindingKinds.UndefinedName).Select(f => $"{Str(f, "name")}|{Str(f, "reason")}").Order().ToList();
+        Assert.Equal(["drop|not-global", "refresh|undefined"], names);
+        var drop = Of(report, FindingKinds.UndefinedName).Single(f => Str(f, "name") == "drop");
+        Assert.Equal(7, Int(drop, "line")); // the template literal that holds the markup
+        Assert.StartsWith("undefined-name:drop|not-global|handler:written:", drop.Key, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_written_handler_finding_is_kept_when_the_script_around_it_changes()
+    {
+        const string before = """
+            <ul id="list"></ul>
+            <script>
+            (function () {
+              function drop(id) { console.log(id); }
+              document.getElementById('list').innerHTML = '<li><button onclick="drop(1)">x</button></li>';
+            })();
+            </script>
+            """;
+        var after = before.Replace("console.log(id);", "console.log('dropped', id);", StringComparison.Ordinal);
+        var report = Assayer.CompareStatic("index.html", before, after);
+        var finding = Assert.Single(report.Findings);
+        Assert.Equal(Comparison.Kept, finding.Status);
+    }
+
+    [Fact]
+    public void Written_markup_whose_handler_is_global_or_built_from_pieces_is_not_reported()
+    {
+        var report = Run("""
+            <div id="out"></div>
+            <script>
+            function save() {}
+            document.getElementById('out').innerHTML = '<button onclick="save()">Save</button>'
+              + '<button onclick="del(' + 1 + ')">Del</button>';
+            </script>
+            """, NoLimit);
+        Assert.Empty(report.Findings);
+    }
+
+    [Fact]
     public void A_module_scripts_top_level_names_are_not_globals()
     {
         var report = Run("""
@@ -382,6 +437,7 @@ public sealed class StaticTests
         Assert.Equal(FindingKinds.ReadBeforeSet, finding.Kind);
         Assert.Equal("items", Str(finding, "name"));
         Assert.Equal("init", Str(finding, "call"));
+        Assert.Equal(3, Int(finding, "calledAt")); // the line that runs init()
         Assert.Equal(6, Int(finding, "line"));
         Assert.Equal(4, Int(finding, "setAt"));
         Assert.Equal("ReferenceError", Str(finding, "error"));
@@ -515,6 +571,7 @@ public sealed class StaticTests
         Assert.Equal(FindingKinds.ReadBeforeSet, finding.Kind);
         Assert.Equal("boot", Str(finding, "name"));
         Assert.False(finding.Fields.ContainsKey("call"));
+        Assert.False(finding.Fields.ContainsKey("calledAt"));
         Assert.Equal(5, Int(finding, "setAt"));
         Assert.Equal("ReferenceError", Str(finding, "error"));
     }

@@ -54,6 +54,20 @@ internal static partial class StaticRules
             }
         }
 
+        // Handler attributes in markup a script writes (a string or template literal handed to innerHTML, insertAdjacentHTML …):
+        // once the markup is in the document they run like any handler attribute, seeing only what is global. One built from
+        // pieces may not parse on its own; that is not a defect of the page, so it is left out.
+        foreach (var unit in units.Where(u => u.Script is not null).ToList())
+            foreach (var written in WrittenHandlers(unit.Script!, unit.Ast))
+            {
+                try
+                {
+                    var ast = new Parser(new ParserOptions { AllowReturnOutsideFunction = true }).ParseScript(written.Code);
+                    units.Add(new CodeUnit(units.Count, ast, written.Span, null, written));
+                }
+                catch (ParseErrorException) { }
+            }
+
         var model = new ScopeModel(units);
         var hidden = UndefinedNames(page, model, drafts, broken);
         foreach (var (syntax, _) in broken)
@@ -82,6 +96,44 @@ internal static partial class StaticRules
         return new Draft(FindingKinds.Syntax, Fields(("source", source), ("line", at.Line), ("column", at.Column), ("message", e.Description)),
             anchor, at);
     }
+
+    // The handler attributes in the markup a script's string and template literals hold, each placed at its literal (a template's
+    // expressions read as 0: what they hold is known only when the code runs).
+    private static IEnumerable<HandlerAttribute> WrittenHandlers(InlineScript script, Node ast)
+    {
+        var pending = new Stack<Node>([ast]);
+        while (pending.TryPop(out var node))
+        {
+            foreach (var child in node.ChildNodes) pending.Push(child);
+            var text = node switch
+            {
+                StringLiteral literal => literal.Value,
+                TemplateLiteral template => string.Join("0", template.Quasis.Select(q => q.Value.Cooked ?? "")),
+                _ => null,
+            };
+            if (text is null || !text.Contains('<', StringComparison.Ordinal)) continue;
+            var span = new SourceSpan(script.Span.Exact ? script.Span.Offset + node.Start : script.Span.Offset, false);
+            foreach (Match tag in WrittenStartTag().Matches(text))
+                foreach (Match handler in WrittenHandler().Matches(tag.Groups["attributes"].Value))
+                {
+                    var name = tag.Groups["tag"].Value.ToLowerInvariant();
+                    yield return new HandlerAttribute(handler.Groups["event"].Value.ToLowerInvariant(),
+                        System.Net.WebUtility.HtmlDecode(handler.Groups["code"].Value), name,
+                        $"<{name}> written by script {script.Number}", $"written:{name}:{CodeHash(handler.Groups["code"].Value)}", span);
+                }
+        }
+    }
+
+    // The written handler's identity across versions: its tag and its own code, not the script around it (an edit elsewhere
+    // in the script must leave the finding kept).
+    private static string CodeHash(string code) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code)))[..12];
+
+    [GeneratedRegex(@"<(?<tag>[A-Za-z][\w-]*)(?<attributes>[^<>]*)")]
+    private static partial Regex WrittenStartTag();
+
+    [GeneratedRegex("""\s(?<event>on[A-Za-z]+)\s*=\s*(?:"(?<code>[^"]*)"|'(?<code>[^']*)')""")]
+    private static partial Regex WrittenHandler();
 
     private static string HandlerAnchor(HandlerAttribute handler) => $"handler:{handler.Anchor}:{handler.Event}";
 
@@ -232,6 +284,7 @@ internal static partial class StaticRules
             var set = read.Binding.SetAt!.Value;
             var fields = Fields(("name", read.Binding.Name), ("call", read.Call), ("line", at.Line), ("column", at.Column),
                 ("setAt", At(page, set.Unit, set.Node).Line), ("error", read.Error));
+            if (read.CalledAt is { } calledAt) fields["calledAt"] = At(page, calledAt.Unit, calledAt.Node).Line;
             drafts.Add(new Draft(FindingKinds.ReadBeforeSet, fields, null, at));
         }
     }
