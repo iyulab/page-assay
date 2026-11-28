@@ -5,6 +5,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 - The static rules read handler attributes in the markup a script writes — an `on…` attribute inside a start tag held by a string
   or template literal (`innerHTML = `<button onclick="save()">``) — like those in the file: a function they call that is kept
