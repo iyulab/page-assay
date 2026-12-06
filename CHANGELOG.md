@@ -5,6 +5,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- `undefined-name` reports a name only the markup gives (an element id or `name` attribute) when it is read where a value is kept
+  or shown — a field of an object literal, the right side of a property set, an operand of `+`, a part of a template literal —
+  with `reason` `element`: the read finds the element itself, so `{ due: back }` stores an element (`{}` in JSON) instead of what
+  was typed into it. Reads as the element (`back.value`, `show(box)`) are still not reported.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

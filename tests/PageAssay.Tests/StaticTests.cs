@@ -132,6 +132,29 @@ public sealed class StaticTests
     }
 
     [Fact]
+    public void An_element_name_read_where_a_value_is_kept_is_the_element_not_what_it_holds()
+    {
+        // The id gives a global that is the <input>: kept in a record it is stored as an element ({} in JSON, [object Object] shown).
+        var report = Run("<!doctype html>\n<input id=\"back\"><input id=\"title\"><p id=\"row\"></p><p id=\"note\"></p>\n<script>\nfunction save() {\n"
+            + "  const record = { title: title.value, back };\n  row.textContent = 'until ' + back;\n  record.due = back;\n"
+            + "  note.textContent = `${back}`;\n}\n</script>");
+        var found = Of(report, FindingKinds.UndefinedName).ToList();
+        Assert.Equal(["back|element"], found.Select(f => $"{Str(f, "name")}|{Str(f, "reason")}").Distinct());
+        Assert.Single(found); // the same name once, where first read
+        Assert.Equal(5, Int(found[0], "line"));
+        Assert.Equal("back is used as a value at line 5, column 40, but only an element's id or name gives it: it is the element itself, not what it holds.",
+            found[0].Text);
+    }
+
+    [Fact]
+    public void An_element_name_used_as_the_element_is_not_reported()
+    {
+        var report = Run("<!doctype html>\n<input id=\"back\"><dialog id=\"box\"></dialog>\n<script>\n"
+            + "const v = back.value; back.focus(); show(box); const el = box; box.showModal();\nfunction show(d) { d.open = true; }\n</script>");
+        Assert.Empty(Of(report, FindingKinds.UndefinedName));
+    }
+
+    [Fact]
     public void A_handler_calling_a_function_that_exists_only_inside_a_closure_is_not_global()
     {
         var report = Run("""
