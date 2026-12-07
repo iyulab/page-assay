@@ -1,8 +1,8 @@
 # The assay report
 
 > Status: the contract of what page-assay returns, and the record of what is built. **Built:** the static rules (all six kinds
-> below), load, look (covering, contrast, unnamed fields, table shape, overflow) and comparison of two versions. **Not built yet:**
-> `language`, `interaction` and the interact steps, `service-worker`, `navigated`, `afterDeclinedCall`, `excerpt`, and the
+> below), load, look (covering, contrast, unnamed fields, table shape, overflow), the interact steps and comparison of two versions. **Not built yet:**
+> `language`, `service-worker`, `navigated`, `afterDeclinedCall`, `excerpt`, and the
 > `policy` / `serviceWorkers` / `returningVisit` context. The open questions are at the end.
 
 page-assay checks a web page without AI and returns **data**: a list of findings a program can act on — show a person what is
@@ -18,7 +18,7 @@ is a convenience, never the contract: a caller that shows findings to people wri
 | **Static rules** | Read the page's source without running it: the syntax of every inline script and event-handler attribute, names called but defined nowhere, elements looked up by an id the markup does not have, an id used twice, names read while the page starts before they have a value, and code, files or styles that would reach another host. See «The static rules». | The page's HTML. Inline scripts only — a script loaded from a file is not read. |
 | **Load** | Open the page in a browser driven over the Chrome DevTools Protocol, wait until it has **settled**, and collect what went wrong while it loaded. | A page served on an origin of its own (for example a [local-origin](https://github.com/iyulab/local-origin) preview origin) and a browser: one page-assay launches (headless Edge or Chrome), or **an existing CDP endpoint the caller already owns** (an embedded WebView2, a browser the caller started). |
 | **Look** | After it settled: does something cover the page (an element over most of the viewport that the page did not ask for), is the visible text in the script the caller expects, does the visible text stand out from what is behind it, does every field have a name? | The loaded page. |
-| **Interact** | Optional steps the caller supplies — press this, type that, expect this — each judged by what the page shows afterwards. A step that does nothing observable is a finding (a page can fail silently: a button that does nothing raises no error). | Steps from the caller. Their vocabulary is a later design. |
+| **Interact** | Optional steps the caller supplies — press this, type that, expect this — each judged by what the page shows afterwards. A step that does nothing observable is a finding (a page can fail silently: a button that does nothing raises no error). | Steps from the caller (see «Interaction steps»). |
 
 ## The report
 
@@ -67,7 +67,7 @@ Every finding has a `kind` and the fields that kind needs. Fields absent from a 
 | `language` | notice | The visible text is mostly in another script than the caller expects. | `expected`, `observed`, `ratio` |
 | `text-contrast` | notice | Visible text does not stand out enough from what is behind it (WCAG 2.x: 4.5:1, 3:1 for large text), measured on the composited colours, over the page's canvas as its colour scheme resolves it. Looked at in every viewport and colour scheme of the run; the same colour pair is one finding, reported with the `scheme` and `viewport` it was first seen in. An empty field is measured with its `::placeholder` colour; transparent text is skipped; text over a picture or a gradient is skipped, not guessed. Findings with the same colour pair are one finding. | `selector`, `text`, `foreground`, `background`, `ratio`, `needed`, `count` (elements with the same pair) |
 | `unnamed-field` | notice | A visible input, select or text area has no name a screen reader can read (no label, `aria-label`, `aria-labelledby` or `title`; a placeholder counts for inputs). | `selector`, `nearText`? (the text beside it, for choosing a name) |
-| `interaction` | block | A caller's step did not have its expected effect. | `step` (the step's index), `expected`, `observed` |
+| `interaction` | block | A caller's step could not be done, or did not have its expected effect. | `step` (its number, from 1), `action`, `target` (absent for `enter` and `reload`), `expected`, `observed`, `skipped` (how many later steps were not run, when any) |
 
 A broken script is reported **once, as its cause**: when a script does not parse, the names it would have defined are not also
 reported as `undefined-name` — one `syntax` finding, not seventeen calls to functions that "do not exist". The suppressed findings
@@ -162,6 +162,8 @@ Shared fields:
   errors the page would not have in use. They are still reported — a page should handle a refusal — but a repair loop must be
   able to tell them apart, so it does not "fix" a refusal the checker made. Every finding after the first declined call carries
   the flag.
+- **`afterStep`** (a step's number, or omitted) — the finding first showed while that step ran, or after it and before the next. What was
+  already found before the steps is not reported again.
 - **`excerpt`** — a few lines of source around `line`, when the caller asks for them.
 
 ### Settled
@@ -169,6 +171,37 @@ Shared fields:
 A page has **settled** when it has loaded, no request it started is still pending, and nothing has changed in the document for
 a short quiet period. A fixed wait after `load` is both too short (a page that fetches its data) and too long (a page that is
 done at once); settling is what makes `phase` and `settledMs` mean something.
+
+## Interaction steps
+
+A caller gives the steps in order (`AssayOptions.Steps`). They run once the page settled and was looked at, in the first viewport and
+colour scheme; after the last one the look checks run again everywhere, so the screen that holds what the steps entered is judged too.
+
+| Step | Does | Is a finding when |
+|---|---|---|
+| `Press` | A real mouse press on the first visible match. | None is shown, it is disabled, or something covers it; or nothing answers the press (below). |
+| `Fill` | Replaces what a field holds, as typed text. The page hears `input` (and `change` when the field is left), not key events. Dates, times, colours and ranges are set, with both events. | None is shown, or it does not take the text. |
+| `Choose` | Picks a `select`'s option by its label, or its value. | There is no such option. |
+| `Enter` | The Enter key, where the focus is. | — |
+| `Reload` | Loads the page again in the same storage: what follows sees only what the page kept. | It does not finish loading. |
+| `Expect` | Waits (`StepTimeout`) for matches: at least `atLeast`, or exactly `count` (0: none); holding a text, when given; also ones not shown, with `evenHidden`. | It does not come true. |
+| `ExpectText` | The same for the page's visible text: one of the texts given. | None appears. |
+
+A **target** is what a person calls the element — its accessible name as the browser computes it, with a role when that is not enough —
+or a CSS selector, optionally with names of which the element's must contain one. Texts and names are compared ignoring case and runs of
+white space. An element that is not shown has no accessible name: look for it by selector alone.
+
+**«Must exist»** is an `Expect` with nothing before it: each requirement is one step, and each unmet one is one finding.
+
+- **A step that cannot be done ends the steps** — what follows would fail for the same reason. The finding says how many were `skipped`:
+  those are *not judged*, which is not the same as met. A failed expectation, or a press nothing answers, does not end them.
+- **`interaction` findings are never left out**, whatever the limits: each answers a step the caller asked about, and a missing one would
+  read as met.
+- **What counts as an answer to a press**: a change to the document, a request, a dialog, a download, a new window, a scroll, or a lasting change
+  of the picture (a canvas). The button's own look — hovered, pressed, focused — does not count. A control whose effect a browser cannot show
+  (copy, print) is pressed with `maySeemIdle`.
+- **Known limit**: on a page that changes by itself (a clock, polling, an animation) every press looks answered, so a dead button is not
+  caught there — follow the press with an `Expect` — and each step waits the whole `SettleTimeout` for a quiet that never comes.
 
 ## Comparing two versions
 
@@ -232,7 +265,7 @@ The report carries a `context` block:
 | **Storage** | A fresh profile, and — on request — a second load in the same storage (`returningVisit`), which exercises the paths a first visit never takes. |
 | **Viewport and colour scheme** | A list the caller supplies; the default is the caller's window size and one narrower, in light and dark. An unreadable dark page or a layout broken at a narrower width is a common defect of generated pages. |
 | **Navigation away** | Reported (`navigated`, with the target), not followed — a window that cancels it will not show what the driver would have followed. |
-| **Dialogs** | Answered the way the caller says and listed; a person may answer otherwise. |
+| **Dialogs** | Answered the way the caller says (`AcceptDialogs`, yes by default); a person may answer otherwise. Listing them is not built yet. |
 | **Engine, headless, GPU** | A known limit: stated in `context`, not emulated. A page that needs the GPU is not proven by a headless run. |
 
 ## Where findings come from
@@ -253,7 +286,7 @@ injected part carries `injected: true` and its raw line.
    period, measured in an isolated world.
 3. ~~Reading reports while the page runs~~ — events arrive as they happen over the driver.
 4. **Limits.** Per kind (default 3, per comparison status) with a `more` count, and a total (default 50) with `truncated`.
-5. **Interaction steps** — their vocabulary is the next design, after the report settles.
+5. ~~Interaction steps~~ — built: see «Interaction steps».
 6. **A context it cannot match.** When the caller asks for a context the driver cannot give (a different engine, a real GPU), does the run fail, or run and state the difference in `context`? Proposal: run, and state it — the caller decides whether the difference matters.
 7. **Where the policy comes from.** The caller passes the policy it serves with (as headers, or a reference the origin library can resolve). Proposal: a parameter — page-assay reads nothing else from the origin (see «Where findings come from»).
 8. **The keys of driven findings.** Built so far: `text-contrast` keys on its colour pair and threshold, `unnamed-field` on the text

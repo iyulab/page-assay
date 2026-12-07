@@ -5,6 +5,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- Interaction steps (`AssayOptions.Steps`): press, fill, choose, Enter, reload and expect, on elements named as a person would name them
+  (accessible name and role) or by selector. A step that cannot be done, a press nothing answers and an expectation that does not come
+  true are `interaction` findings; the look checks run again on the screen the steps left, and what first shows there carries `afterStep`.
+- «Must exist»: `PageStep.Expect` and `PageStep.ExpectText` ask for elements by selector, names and number, or for one of several texts.
+
+### Fixed
+- A page that opens a dialog (`alert`, `confirm`, `prompt`) no longer holds the run: it is answered, yes unless `AcceptDialogs` is false.
+- A file a page offers for download is no longer saved by the driven browser.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
