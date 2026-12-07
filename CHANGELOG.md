@@ -13,7 +13,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 - A page that opens a dialog (`alert`, `confirm`, `prompt`) no longer holds the run: it is answered, yes unless `AcceptDialogs` is false.
-- A file a page offers for download is no longer saved by the driven browser.
 
 ## [0.2.0] - 2026-11-28
 
