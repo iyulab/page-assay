@@ -248,9 +248,12 @@ public static class FindingKinds
                 ? $"The {S("source")} does not parse{At()}: {S("message")} ({S("hides")} call(s) to names it would define are not reported apart)."
                 : $"The {S("source")} does not parse{At()}: {S("message")}",
             UndefinedName => (S("use") == "call" ? $"{S("name")}() is called" : $"{S("name")} is used")
-                + (S("reason") == "not-global"
-                    ? $" as a global{At()}, but it exists only inside a function or a module script."
-                    : $"{At()}, but nothing defines it."),
+                + (S("reason") switch
+                {
+                    "not-global" => $" as a global{At()}, but it exists only inside a function or a module script.",
+                    "element" => $" as a value{At()}, but only an element's id or name gives it: it is the element itself, not what it holds.",
+                    _ => $"{At()}, but nothing defines it.",
+                }),
             MissingId => $"The code looks up the id \"{S("id")}\"{At()}, but no element has it.",
             DuplicateId => $"{S("count")} elements have the id \"{S("id")}\" (lines {Lines()}): a lookup finds only the first.",
             OutsideReference => $"{S("url")}{At()} is on another host ({S("rule")}): the page must work without other hosts.",

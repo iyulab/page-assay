@@ -6,6 +6,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ## [Unreleased]
 
 ### Added
+- `undefined-name` reports a name only the markup gives (an element id or `name` attribute) when it is read where a value is kept
+  or shown — a field of an object literal, the right side of a property set, an operand of `+`, a part of a template literal —
+  with `reason` `element`: the read finds the element itself, so `{ due: back }` stores an element (`{}` in JSON) instead of what
+  was typed into it. Reads as the element (`back.value`, `show(box)`) are still not reported.
 - Interaction steps (`AssayOptions.Steps`): press, fill, choose, Enter, reload and expect, on elements named as a person would name them
   (accessible name and role) or by selector. A step that cannot be done, a press nothing answers and an expectation that does not come
   true are `interaction` findings; the look checks run again on the screen the steps left, and what first shows there carries `afterStep`.
