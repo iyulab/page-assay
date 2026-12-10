@@ -175,6 +175,8 @@ public static class FindingKinds
     public const string Resource = "resource";
     /// <summary>A request was refused: another host, which the run does not reach.</summary>
     public const string Blocked = "blocked";
+    /// <summary>A step the caller gave could not be done, or did not have its expected effect.</summary>
+    public const string Interaction = "interaction";
     /// <summary>A count of findings of one kind that the per-kind limit left out.</summary>
     public const string More = "more";
 
@@ -202,6 +204,7 @@ public static class FindingKinds
             TableShape => f.TryGetValue("columns", out var cols) && cols is not null ? cols.ToJsonString() : S("selector"),
             Covering => S("selector"),
             UnnamedField => f.ContainsKey("nearText") ? "near:" + S("nearText") : S("selector"),
+            Interaction => $"{S("action")}|{S("target")}|{S("expected")}",
             More => S("of"),
             Syntax => anchor ?? S("source"),
             UndefinedName => anchor is null ? $"{S("name")}|{S("reason")}" : $"{S("name")}|{S("reason")}|{anchor}",
@@ -238,6 +241,8 @@ public static class FindingKinds
             UnnamedField => f.ContainsKey("nearText")
                 ? $"The field {S("selector")} has no name a screen reader can read (the text beside it: \"{S("nearText")}\")."
                 : $"The field {S("selector")} has no name a screen reader can read.",
+            Interaction => $"Step {S("step")}, {S("action")}{(f.ContainsKey("target") ? " " + S("target") : "")}: expected {S("expected")}, but {S("observed")}."
+                + (f.ContainsKey("skipped") ? $" {S("skipped")} later step(s) were not run." : ""),
             More => $"{S("count")} more {S("of")} findings were left out.",
             Syntax => f.ContainsKey("hides")
                 ? $"The {S("source")} does not parse{At()}: {S("message")} ({S("hides")} call(s) to names it would define are not reported apart)."

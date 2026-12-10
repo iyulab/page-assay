@@ -48,10 +48,21 @@ public sealed record AssayOptions
     /// <summary>Whether a driven run also reads the page's source with the static rules (default true). The source is the
     /// document the browser received, minus the <see cref="PageLineOffset"/> lines the serving origin put in front of it.</summary>
     public bool StaticRules { get; init; } = true;
+
+    /// <summary>What to do with the page once it settled, and what to expect of it. After the last step the look checks run again, so
+    /// a screen that holds what the steps entered is looked at too.</summary>
+    public IReadOnlyList<PageStep> Steps { get; init; } = [];
+
+    /// <summary>How long a step may take to find its element, and an expectation to come true.</summary>
+    public TimeSpan StepTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Whether a dialog the page opens (<c>confirm</c>, <c>prompt</c>, a question before leaving) is answered yes or no. Either way
+    /// the page goes on: a driven page has no person to close its dialogs.</summary>
+    public bool AcceptDialogs { get; init; } = true;
 }
 
 /// <summary>Checks a page and reports what is wrong: by reading its source (the static rules), and by running it in a browser.</summary>
-public static class Assayer
+public static partial class Assayer
 {
     private const string World = "page-assay";
 
@@ -153,6 +164,12 @@ public static class Assayer
         var cut = new Dictionary<(string Kind, Comparison? Status), int>();
         foreach (var finding in all.Findings)
         {
+            // Each answers a step the caller asked about, and there are no more of them than steps: leaving one out would read as a pass.
+            if (finding.Kind == FindingKinds.Interaction)
+            {
+                kept.Add(finding);
+                continue;
+            }
             var group = (finding.Kind, finding.Status);
             var seen = counts.GetValueOrDefault(group);
             if (seen < options.PerKindLimits.GetValueOrDefault(finding.Kind, options.PerKindLimit)) kept.Add(finding);
@@ -166,7 +183,11 @@ public static class Assayer
                 { Status = status });
         }
         var truncated = kept.Count > options.TotalLimit;
-        if (truncated) kept = kept.Take(options.TotalLimit).ToList();
+        if (truncated)
+        {
+            var room = Math.Max(0, options.TotalLimit - kept.Count(f => f.Kind == FindingKinds.Interaction));
+            kept = kept.Where(f => f.Kind == FindingKinds.Interaction || room-- > 0).ToList();
+        }
         return all with { Findings = kept, Truncated = truncated };
     }
 
@@ -188,6 +209,12 @@ public static class Assayer
                     new JsonObject { ["targetId"] = target, ["flatten"] = true }, cancellationToken: cancellationToken)
                 .ConfigureAwait(false)).GetProperty("sessionId").GetString()!;
 
+            // A page may offer a file; the run keeps none, and only notes that it was offered.
+            await cdp.SendAsync("Browser.setDownloadBehavior", new JsonObject
+            {
+                ["behavior"] = "deny", ["browserContextId"] = browserContext, ["eventsEnabled"] = true,
+            }, cancellationToken: cancellationToken).ConfigureAwait(false);
+
             var run = new Run(cdp, session, target, page, options);
             return await run.ExecuteAsync(engine, browser.Headless, cancellationToken).ConfigureAwait(false);
         }
@@ -205,7 +232,7 @@ public static class Assayer
         }
     }
 
-    private sealed class Run(CdpConnection cdp, string session, string frameId, Uri page, AssayOptions options)
+    private sealed partial class Run(CdpConnection cdp, string session, string frameId, Uri page, AssayOptions options)
     {
         private readonly object _gate = new();
         private readonly List<(Finding Finding, long At)> _found = [];
@@ -243,6 +270,7 @@ public static class Assayer
 
             var loaded = await WaitAsync(() => _loadMs is not null, options.LoadTimeout, cancellationToken).ConfigureAwait(false);
             long? settledMs = null;
+            List<Finding>? found = null;
             if (loaded)
             {
                 var deadline = _clock.ElapsedMilliseconds + (long)options.SettleTimeout.TotalMilliseconds;
@@ -257,22 +285,42 @@ public static class Assayer
                     await Task.Delay(50, cancellationToken).ConfigureAwait(false);
                 }
                 await Task.Delay(options.UseWindow, cancellationToken).ConfigureAwait(false);
-                var first = true;
-                foreach (var scheme in options.ColorSchemes)
-                foreach (var viewport in options.Viewports)
+                await LookAroundAsync(cancellationToken).ConfigureAwait(false);
+                if (options.Steps.Count > 0)
                 {
-                    if (!first)
-                    {
-                        await EmulateAsync(viewport, scheme, cancellationToken).ConfigureAwait(false);
-                        await WaitQuietAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
-                    }
-                    await LookAsync(first, scheme, viewport, cancellationToken).ConfigureAwait(false);
-                    first = false;
+                    // The static rules read the document as it was first served: asked for now, before a step loads another.
+                    if (options.StaticRules) found = await StaticAsync(cancellationToken).ConfigureAwait(false);
+                    await EmulateAsync(options.Viewports[0], options.ColorSchemes[0], cancellationToken).ConfigureAwait(false);
+                    await WaitQuietAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+                    // A scroll bar that fades after a scroll would pass for the page answering a press.
+                    await Send("Emulation.setScrollbarsHidden", new JsonObject { ["hidden"] = true }, cancellationToken).ConfigureAwait(false);
+                    await StepsAsync(cancellationToken).ConfigureAwait(false);
+                    await Send("Emulation.setScrollbarsHidden", new JsonObject { ["hidden"] = false }, cancellationToken).ConfigureAwait(false);
+                    await EmulateAsync(options.Viewports[0], options.ColorSchemes[0], cancellationToken).ConfigureAwait(false);
+                    await WaitQuietAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+                    await LookAroundAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
             cdp.EventReceived = null;
-            var found = loaded && options.StaticRules ? await StaticAsync(cancellationToken).ConfigureAwait(false) : null;
+            if (loaded && options.StaticRules && options.Steps.Count == 0) found = await StaticAsync(cancellationToken).ConfigureAwait(false);
             return Build(loaded, settledMs, context with { Static = found is not null }, found ?? []);
+        }
+
+        // The look checks in every scheme and viewport, the first of each first.
+        private async Task LookAroundAsync(CancellationToken cancellationToken)
+        {
+            var first = true;
+            foreach (var scheme in options.ColorSchemes)
+            foreach (var viewport in options.Viewports)
+            {
+                if (!first)
+                {
+                    await EmulateAsync(viewport, scheme, cancellationToken).ConfigureAwait(false);
+                    await WaitQuietAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+                }
+                await LookAsync(first, scheme, viewport, cancellationToken).ConfigureAwait(false);
+                first = false;
+            }
         }
 
         // The static rules over the document the browser received, minus what the serving origin put in front of the page.
@@ -390,6 +438,7 @@ public static class Assayer
 
         private void OnEvent(CdpEvent e)
         {
+            if (e.Method == "Browser.downloadWillBegin") Interlocked.Increment(ref _effects); // the browser's event, on no page's session
             if (e.SessionId != session) return;
             var p = e.Params;
             switch (e.Method)
@@ -409,6 +458,13 @@ public static class Assayer
                 case "Runtime.executionContextsCleared":
                     lock (_gate) _worldContext = null;
                     break;
+                case "Page.javascriptDialogOpening":
+                    Interlocked.Increment(ref _effects);
+                    cdp.Post("Page.handleJavaScriptDialog", new JsonObject { ["accept"] = options.AcceptDialogs }, session);
+                    break;
+                case "Page.windowOpen":
+                    Interlocked.Increment(ref _effects);
+                    break;
                 case "Runtime.exceptionThrown":
                     OnException(p.GetProperty("exceptionDetails"));
                     break;
@@ -419,6 +475,7 @@ public static class Assayer
                     OnRequestPaused(p);
                     break;
                 case "Network.requestWillBeSent":
+                    Interlocked.Increment(ref _effects);
                     lock (_gate)
                     {
                         _pendingRequests.Add(p.GetProperty("requestId").GetString()!);
@@ -549,6 +606,13 @@ public static class Assayer
                 phase ??= kind is FindingKinds.Uncaught or FindingKinds.Rejection or FindingKinds.ConsoleError
                     ? _settledAtMs is null ? PageAssay.Phase.Load : PageAssay.Phase.Use
                     : null;
+                // What went wrong while a step ran, or after the last one, says which; what was found before the steps is not found again.
+                if (_step is { } step && kind is not FindingKinds.Interaction)
+                {
+                    var key = FindingKinds.KeyOf(kind, fields);
+                    if (_found.Any(f => f.Finding.Key == key)) return;
+                    fields["afterStep"] = step;
+                }
                 var severity = options.Severities.TryGetValue(kind, out var s) ? s : FindingKinds.DefaultSeverity(kind);
                 _found.Add((new Finding(kind, severity, FindingKinds.TextOf(kind, fields), phase, fields), now));
             }

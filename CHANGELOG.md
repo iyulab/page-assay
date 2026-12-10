@@ -10,6 +10,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   or shown — a field of an object literal, the right side of a property set, an operand of `+`, a part of a template literal —
   with `reason` `element`: the read finds the element itself, so `{ due: back }` stores an element (`{}` in JSON) instead of what
   was typed into it. Reads as the element (`back.value`, `show(box)`) are still not reported.
+- Interaction steps (`AssayOptions.Steps`): press, fill, choose, Enter, reload and expect, on elements named as a person would name them
+  (accessible name and role) or by selector. A step that cannot be done, a press nothing answers and an expectation that does not come
+  true are `interaction` findings; the look checks run again on the screen the steps left, and what first shows there carries `afterStep`.
+- «Must exist»: `PageStep.Expect` and `PageStep.ExpectText` ask for elements by selector, names and number, or for one of several texts.
+
+### Fixed
+- A page that opens a dialog (`alert`, `confirm`, `prompt`) no longer holds the run: it is answered, yes unless `AcceptDialogs` is false.
 
 ## [0.2.0] - 2026-11-28
 
