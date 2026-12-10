@@ -5,6 +5,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 - `undefined-name` reports a name only the markup gives (an element id or `name` attribute) when it is read where a value is kept
   or shown — a field of an object literal, the right side of a property set, an operand of `+`, a part of a template literal —
