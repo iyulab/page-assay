@@ -69,7 +69,7 @@ internal static partial class StaticRules
             }
 
         var model = new ScopeModel(units);
-        var hidden = UndefinedNames(page, model, drafts, broken);
+        var hidden = UndefinedNames(page, model, units, drafts, broken);
         foreach (var (syntax, _) in broken)
             if (hidden.GetValueOrDefault(syntax) is var count and > 0)
                 syntax.Fields["hides"] = count;
@@ -147,7 +147,7 @@ internal static partial class StaticRules
     // A name the code uses — calls, or reads as a value (an onclick = save, a value passed on) — that nothing defines: the use throws a
     // ReferenceError. A write (x = 1 makes a global) and typeof are not uses that throw. A read of a name the markup gives (an
     // element id, a name attribute) or of a function's own `arguments` finds a value; a call of one is still reported.
-    private static Dictionary<Draft, int> UndefinedNames(PageSource page, ScopeModel model, List<Draft> drafts,
+    private static Dictionary<Draft, int> UndefinedNames(PageSource page, ScopeModel model, List<CodeUnit> units, List<Draft> drafts,
         List<(Draft Syntax, HashSet<string> Names)> broken)
     {
         var hidden = new Dictionary<Draft, int>();
@@ -159,6 +159,7 @@ internal static partial class StaticRules
         var declared = model.Bindings.Where(b => b.Kind is not (BindingKind.Parameter or BindingKind.CatchParameter or BindingKind.SelfName))
             .Select(b => b.Name).ToHashSet(StringComparer.Ordinal);
         var counted = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<Node>? valueUses = null;
         foreach (var reference in model.References)
         {
             if ((reference.Use & (ReferenceUse.Call | ReferenceUse.Read)) == 0 || reference.Binding is not null) continue;
@@ -166,10 +167,14 @@ internal static partial class StaticRules
             var call = (reference.Use & ReferenceUse.Call) != 0;
             if (BrowserGlobals.Contains(name) || model.AssignedGlobals.Contains(name) || model.TypeOfNames.Contains(name)
                 || (reference.Unit.Handler is not null && HandlerScope.Contains(name))
-                || (!call && (page.MarkupNames.Contains(name) || name == "arguments")))
+                || (!call && name == "arguments"))
                 continue;
+            // A name the markup gives finds the element. Read where a value is meant to be kept or shown — a field of an object
+            // literal, a property set, text put together — it is the element itself, never what was typed into it.
+            var element = !call && page.MarkupNames.Contains(name);
+            if (element && !(valueUses ??= ValueUses(units)).Contains(reference.Node)) continue;
             var anchor = reference.Unit.Handler is { } handler ? HandlerAnchor(handler) : null;
-            var reason = declared.Contains(name) ? "not-global" : "undefined";
+            var reason = element ? "element" : declared.Contains(name) ? "not-global" : "undefined";
             if (broken.FirstOrDefault(b => b.Names.Contains(name)).Syntax is { } cause)
             {
                 if (counted.Add($"{name}|{reason}|{anchor}")) hidden[cause] = hidden.GetValueOrDefault(cause) + 1;
@@ -181,6 +186,37 @@ internal static partial class StaticRules
                 Fields(("name", name), ("use", use), ("reason", reason), ("line", at.Line), ("column", at.Column)), anchor, at));
         }
         return hidden;
+    }
+
+    // The identifiers that stand where a value is kept or shown: a property's value in an object literal, the right side of a
+    // property set (record.back = back), an operand of +, a part of a template literal. A name read there is meant as data.
+    private static HashSet<Node> ValueUses(List<CodeUnit> units)
+    {
+        var uses = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+        void Walk(Node node)
+        {
+            switch (node)
+            {
+                case ObjectExpression o:
+                    foreach (var p in o.Properties)
+                        if (p is Property { Shorthand: false, Value: Identifier v }) uses.Add(v);
+                        else if (p is Property { Shorthand: true, Value: Identifier s }) uses.Add(s);
+                    break;
+                case AssignmentExpression { Left: MemberExpression, Right: Identifier r }:
+                    uses.Add(r);
+                    break;
+                case BinaryExpression { Operator: Operator.Addition } b:
+                    if (b.Left is Identifier l) uses.Add(l);
+                    if (b.Right is Identifier rr) uses.Add(rr);
+                    break;
+                case TemplateLiteral t:
+                    foreach (var e in t.Expressions) if (e is Identifier i) uses.Add(i);
+                    break;
+            }
+            foreach (var child in node.ChildNodes) Walk(child);
+        }
+        foreach (var unit in units) Walk(unit.Ast);
+        return uses;
     }
 
     private static void MissingIds(PageSource page, ScopeModel model, List<Draft> drafts)
