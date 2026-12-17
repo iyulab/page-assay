@@ -5,6 +5,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+- `missing-id` sees a lookup through the page's own helper — `const $ = id => document.getElementById(id)`, `function byId(id) { … }`,
+  `s => document.querySelector(s)` — so an element a change removed while the code still looks it up is reported. A function that does
+  anything else, or a name that is given another value, is not taken for one.
+- `missing-id` counts `{ id: "x" }` in an object literal as an id the code may give, as pages with their own element builder write it.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

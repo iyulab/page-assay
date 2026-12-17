@@ -225,20 +225,54 @@ internal static partial class StaticRules
         var ids = page.Ids.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var call in model.Calls)
         {
-            if (call.Callee is not MemberExpression { Computed: false, Object: Identifier { Name: "document" } document, Property: Identifier method }
-                || call.Scope.Lookup(document.Name) is not null
-                || call.Arguments is not [StringLiteral literal, ..])
-                continue;
-            var id = method.Name switch
+            if (call.Arguments is not [StringLiteral literal, ..]) continue;
+            var id = call.Callee switch
             {
-                "getElementById" => literal.Value,
-                "querySelector" or "querySelectorAll" => LeadingId(literal.Value),
+                MemberExpression { Computed: false, Object: Identifier { Name: "document" } document, Property: Identifier method }
+                    when call.Scope.Lookup(document.Name) is null => method.Name switch
+                    {
+                        "getElementById" => literal.Value,
+                        "querySelector" or "querySelectorAll" => LeadingId(literal.Value),
+                        _ => null,
+                    },
+                Identifier name when call.Scope.Lookup(name.Name) is { } binding => LookupHelper(model, binding) switch
+                {
+                    HelperTakes.Id => literal.Value,
+                    HelperTakes.Selector => LeadingId(literal.Value),
+                    _ => null,
+                },
                 _ => null,
             };
             if (string.IsNullOrEmpty(id) || ids.Contains(id) || page.TemplateIds.Contains(id) || model.Ids.MayExist(id)) continue;
             var at = At(page, call.Unit, literal);
             drafts.Add(new Draft(FindingKinds.MissingId, Fields(("id", id), ("line", at.Line), ("column", at.Column)), null, at));
         }
+    }
+
+    private enum HelperTakes { Neither, Id, Selector }
+
+    // A function of the page that does nothing but hand its first parameter to a lookup — const $ = id => document.getElementById(id) —
+    // and is never given another value: calling it with a literal looks that literal up.
+    private static HelperTakes LookupHelper(ScopeModel model, Binding binding)
+    {
+        if (binding.Function is not { } function || function.Params is not [Identifier parameter, ..]) return HelperTakes.Neither;
+        var body = function.Body is BlockStatement { Body: [ReturnStatement { Argument: { } returned }] } ? returned : function.Body;
+        if (body is not CallExpression
+            {
+                Callee: MemberExpression { Computed: false, Object: Identifier { Name: "document" } document, Property: Identifier method },
+                Arguments: [var argument],
+            }
+            || binding.Scope.Lookup(document.Name) is not null
+            || model.References.Any(r => r.Binding == binding && r.Node != binding.Declaration && (r.Use & ReferenceUse.Write) != 0))
+            return HelperTakes.Neither;
+        return (method.Name, argument) switch
+        {
+            ("getElementById", Identifier a) when a.Name == parameter.Name => HelperTakes.Id,
+            ("querySelector" or "querySelectorAll", Identifier a) when a.Name == parameter.Name => HelperTakes.Selector,
+            ("querySelector" or "querySelectorAll", NonLogicalBinaryExpression { Operator: Operator.Addition, Left: StringLiteral { Value: "#" }, Right: Identifier a })
+                when a.Name == parameter.Name => HelperTakes.Id,
+            _ => HelperTakes.Neither,
+        };
     }
 
     // The id a selector starts with (#x, #x .y, #x > li); null for anything else, an escaped or listed selector included.

@@ -276,6 +276,8 @@ internal sealed class ScopeModel
                     return;
                 case Property p:
                     if (p.Computed) Visit(p.Key, scope);
+                    else if (!declaring && p is { Key: Identifier { Name: "id" } or StringLiteral { Value: "id" }, Value: Expression given })
+                        model.Ids.FromAttributes(given);
                     Visit(p.Value, scope);
                     return;
                 case ClassProperty p:
@@ -556,6 +558,13 @@ internal sealed partial class IdsInCode
                 Unknown = true;
                 break;
         }
+    }
+
+    /// <summary>An <c>id</c> in an object literal, which pages hand to their own element builder (<c>h('input', { id: 'name' })</c>).
+    /// It may as well be a record's id, so one the source does not spell out says nothing about elements.</summary>
+    public void FromAttributes(Expression value)
+    {
+        if (value is StringLiteral || Prefix(value) is { Length: > 0 }) FromValue(value);
     }
 
     /// <summary>Markup in a string: every <c>id="…"</c> in it, or the start of one a template continues.</summary>

@@ -331,6 +331,42 @@ public sealed class StaticTests
         Assert.Equal("missing-id:lsit", missing[0].Key);
     }
 
+    [Theory]
+    [InlineData("const $ = id => document.getElementById(id);", "$('list'); $('gone')")]
+    [InlineData("function byId(id) { return document.getElementById(id); }", "byId('list'); byId('gone')")]
+    [InlineData("var $ = function (id) { return document.getElementById(id) };", "$('list'); $('gone')")]
+    [InlineData("const $ = s => document.querySelector(s);", "$('#list li'); $('.any'); $('#gone')")]
+    [InlineData("const $ = id => document.querySelector('#' + id);", "$('list'); $('gone')")]
+    public void A_function_that_only_looks_an_element_up_counts_as_the_lookup(string helper, string calls)
+    {
+        var missing = Assert.Single(Of(Run($"<ul id=\"list\"></ul><script>{helper} {calls};</script>"), FindingKinds.MissingId));
+        Assert.Equal("gone", Str(missing, "id"));
+    }
+
+    [Theory]
+    [InlineData("const $ = id => document.getElementById('p-' + id);")]                                    // another id than the one given
+    [InlineData("const $ = id => document.getElementById(id) || make(id); function make(id) { return id; }")]   // does something else when there is none
+    [InlineData("let $ = id => document.getElementById(id); $ = id => id;")]                               // another function by the time it is called
+    [InlineData("const $ = (id, d) => d.getElementById(id);")]                                             // not this document
+    public void A_function_that_does_more_than_look_up_is_not_taken_for_a_lookup(string helper) =>
+        Assert.DoesNotContain(Run($"<ul id=\"list\"></ul><script>{helper} $('gone', document);</script>").Findings, f => f.Kind == FindingKinds.MissingId);
+
+    [Fact]
+    public void An_id_given_to_the_pages_own_element_builder_is_not_missing()
+    {
+        var missing = Assert.Single(Run("""
+            <main id="main"></main>
+            <script>
+            const $ = id => document.getElementById(id);
+            function h(tag, props) { const e = document.createElement(tag); for (const k in props) e.setAttribute(k, props[k]); return e; }
+            const note = { id: Date.now(), text: 'a' };
+            $('main').append(h('input', { id: 'title' }), h('p', { 'id': `row-${note.id}` }));
+            $('title').focus(); $('row-3'); $('gone');
+            </script>
+            """).Findings, f => f.Kind == FindingKinds.MissingId);
+        Assert.Equal("gone", Str(missing, "id"));
+    }
+
     [Fact]
     public void Ids_the_code_creates_are_not_missing()
     {
