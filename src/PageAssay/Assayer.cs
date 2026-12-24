@@ -49,6 +49,10 @@ public sealed record AssayOptions
     /// document the browser received, minus the <see cref="PageLineOffset"/> lines the serving origin put in front of it.</summary>
     public bool StaticRules { get; init; } = true;
 
+    /// <summary>Names the host gives every page it opens (a script it injects, a web view's bridge object), exactly as written in code.
+    /// The static rules take them as defined everywhere, like the browser's own; other names are checked as before.</summary>
+    public IReadOnlyCollection<string> HostGlobals { get; init; } = [];
+
     /// <summary>What to do with the page once it settled, and what to expect of it. After the last step the look checks run again, so
     /// a screen that holds what the steps entered is looked at too.</summary>
     public IReadOnlyList<PageStep> Steps { get; init; } = [];

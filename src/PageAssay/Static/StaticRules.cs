@@ -69,7 +69,7 @@ internal static partial class StaticRules
             }
 
         var model = new ScopeModel(units);
-        var hidden = UndefinedNames(page, model, units, drafts, broken);
+        var hidden = UndefinedNames(page, model, units, drafts, broken, options.HostGlobals.ToHashSet(StringComparer.Ordinal));
         foreach (var (syntax, _) in broken)
             if (hidden.GetValueOrDefault(syntax) is var count and > 0)
                 syntax.Fields["hides"] = count;
@@ -148,7 +148,7 @@ internal static partial class StaticRules
     // ReferenceError. A write (x = 1 makes a global) and typeof are not uses that throw. A read of a name the markup gives (an
     // element id, a name attribute) or of a function's own `arguments` finds a value; a call of one is still reported.
     private static Dictionary<Draft, int> UndefinedNames(PageSource page, ScopeModel model, List<CodeUnit> units, List<Draft> drafts,
-        List<(Draft Syntax, HashSet<string> Names)> broken)
+        List<(Draft Syntax, HashSet<string> Names)> broken, HashSet<string> hostGlobals)
     {
         var hidden = new Dictionary<Draft, int>();
         // A script read from a file (a src, or a module an inline module imports), eval or with: what a name refers to cannot be
@@ -165,7 +165,7 @@ internal static partial class StaticRules
             if ((reference.Use & (ReferenceUse.Call | ReferenceUse.Read)) == 0 || reference.Binding is not null) continue;
             var name = reference.Node.Name;
             var call = (reference.Use & ReferenceUse.Call) != 0;
-            if (BrowserGlobals.Contains(name) || model.AssignedGlobals.Contains(name) || model.TypeOfNames.Contains(name)
+            if (BrowserGlobals.Contains(name) || hostGlobals.Contains(name) || model.AssignedGlobals.Contains(name) || model.TypeOfNames.Contains(name)
                 || (reference.Unit.Handler is not null && HandlerScope.Contains(name))
                 || (!call && name == "arguments"))
                 continue;
