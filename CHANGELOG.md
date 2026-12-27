@@ -5,6 +5,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+- `AssayOptions.HostGlobals`: the names a host gives every page it opens (an injected script, a web view's bridge object).
+  `undefined-name` takes them as defined; other names are checked as before.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

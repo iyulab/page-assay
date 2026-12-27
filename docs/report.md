@@ -95,6 +95,8 @@ and every `on…` attribute. A script with a `src` is not read, and a `<template
   for it; a name the page tests with `typeof` or reads as `window.x` is one it knows may be missing, and is not reported. The
   handler scope is the union of what common elements, a form and the document offer, so a handler is never faulted for a name
   its own element might have.
+- **Names the host gives.** A page opened by a host that injects its own objects (a web view, an embedding page) uses names its file
+  does not define. List them in `AssayOptions.HostGlobals`, and `undefined-name` takes them as defined everywhere.
 - **Ids the code makes.** `missing-id` counts an id as present when the code gives one — `el.id = "x"`, `setAttribute("id", "x")`,
   `{ id: "x" }` in an object literal (what pages hand to their own element builder), `id="x"` in a string or template the code holds (markup it inserts), or the literal start of one (`"row-" + n` covers `row-3`) —
   and the ids inside a `<template>`, there once the code clones it in (they are not counted by `duplicate-id`).

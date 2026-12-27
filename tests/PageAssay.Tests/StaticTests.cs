@@ -250,6 +250,17 @@ public sealed class StaticTests
     }
 
     [Fact]
+    public void A_name_the_host_gives_is_defined_everywhere_and_only_that_name()
+    {
+        // Called, read, kept in a record, and used from a handler; the last name differs from the host's only in case.
+        const string page = "<button onclick=\"hostStore.save()\">x</button><script>hostStore.open(); hostCall(); const r = { s: hostStore }; hoststore.open();</script>";
+        var without = Of(Run(page, new AssayOptions { PerKindLimit = 10 }), FindingKinds.UndefinedName).Select(f => Str(f, "name")).Distinct().Order(StringComparer.Ordinal);
+        Assert.Equal(["hostCall", "hostStore", "hoststore"], without);
+        var with = Assert.Single(Of(Run(page, new AssayOptions { HostGlobals = ["hostStore", "hostCall"] }), FindingKinds.UndefinedName));
+        Assert.Equal("hoststore", Str(with, "name"));
+    }
+
+    [Fact]
     public void A_name_the_page_tests_with_typeof_or_a_page_that_loads_script_files_is_not_reported()
     {
         Assert.Empty(Run("<script>if (typeof maybe === 'function') maybe();</script>").Findings);
