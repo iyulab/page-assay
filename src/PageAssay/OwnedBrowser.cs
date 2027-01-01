@@ -11,13 +11,19 @@ internal sealed class OwnedBrowser : IDisposable
 {
     // Waits for the end of its input, which the owner holds open and the system closes however the owner ends. Then it ends the
     // browser, if the process with that id still is the browser on this profile (an id can be given to another process), and removes
-    // the profile. It ignores the signals a terminal sends to the whole group, or it would end before the browser does.
+    // the profile until it stays away: the browser's own children end a moment after it and may still write there. It ignores the
+    // signals a terminal sends to the whole group, or it would end before the browser does.
     private const string Watcher = """
         trap '' HUP INT TERM
         while read -r _; do :; done
         if [ -r "/proc/$1/cmdline" ]; then line=$(tr '\0' ' ' < "/proc/$1/cmdline"); else line=$(ps -ww -p "$1" -o command=); fi
         case "$line" in *"$2"*) kill -KILL "$1";; esac
-        for _ in 1 2 3 4 5; do rm -rf "$2" && break; sleep 1; done
+        gone=0
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+          if [ -e "$2" ]; then gone=0; rm -rf "$2"; else gone=$((gone + 1)); fi
+          [ "$gone" -ge 3 ] && break
+          sleep 0.5
+        done
         """;
 
     private readonly BrowserProfile _profile;

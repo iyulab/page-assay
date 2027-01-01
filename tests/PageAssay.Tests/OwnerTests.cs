@@ -31,7 +31,8 @@ public sealed class OwnerTests
             Assert.True(await UntilAsync(async () => !await AnswersAsync(endpoint)), "The browser was still there after its owner was killed.");
             // On Windows the system ends the browser and nothing is left to remove the folder; the next launch does.
             if (!OperatingSystem.IsWindows())
-                Assert.True(await UntilAsync(() => Task.FromResult(Profiles(temp.FullName).Length == 0)), "The profile was left behind.");
+                Assert.True(await UntilAsync(() => Task.FromResult(Profiles(temp.FullName).Length == 0)),
+                    $"The profile was left behind: {string.Join(", ", Left(temp.FullName))}");
         }
         finally
         {
@@ -80,6 +81,9 @@ public sealed class OwnerTests
         foreach (var name in new[] { "TMPDIR", "TMP", "TEMP" }) start.Environment[name] = temp;
         return Process.Start(start)!;
     }
+
+    private static IEnumerable<string> Left(string temp) =>
+        Profiles(temp).SelectMany(p => Directory.EnumerateFileSystemEntries(p, "*", SearchOption.AllDirectories)).Take(20);
 
     private static string[] Profiles(string temp) => Directory.GetDirectories(temp, "page-assay-*");
 
