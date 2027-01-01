@@ -9,6 +9,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - `AssayOptions.HostGlobals`: the names a host gives every page it opens (an injected script, a web view's bridge object).
   `undefined-name` takes them as defined; other names are checked as before.
 
+### Fixed
+- A browser `Browser.LaunchAsync` started no longer outlives a process that is killed or crashes before it disposes the browser. On
+  Windows a job object ends it (new dependency: ChildProcessGuard); on Linux and macOS a small `/bin/sh` watcher does.
+- The profile such a process left in the temporary folder is removed: at once on Linux and macOS, by the next launch on Windows.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

@@ -15,6 +15,7 @@
   <ItemGroup>
     <PackageReference Include="Acornima" Version="1.9.2" />
     <PackageReference Include="AngleSharp" Version="1.10.5" />
+    <PackageReference Include="ChildProcessGuard" Version="1.5.0" />
   </ItemGroup>
 
 </Project>
