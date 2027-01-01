@@ -12,8 +12,10 @@ internal sealed class OwnedBrowser : IDisposable
     // Waits for the end of its input, which the owner holds open and the system closes however the owner ends. Then it ends the
     // browser, if the process with that id still is the browser on this profile (an id can be given to another process), and removes
     // the profile until it stays away: the browser's own children end a moment after it and may still write there. It ignores the
-    // signals a terminal sends to the whole group, or it would end before the browser does.
+    // signals a terminal sends to the whole group, or it would end before the browser does, and writes nothing: its output goes to
+    // the owner, and a write after the owner is gone would end it.
     private const string Watcher = """
+        exec >/dev/null 2>&1
         trap '' HUP INT TERM
         while read -r _; do :; done
         if [ -r "/proc/$1/cmdline" ]; then line=$(tr '\0' ' ' < "/proc/$1/cmdline"); else line=$(ps -ww -p "$1" -o command=); fi
